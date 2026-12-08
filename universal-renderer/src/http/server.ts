@@ -101,9 +101,9 @@ export async function createServer<
   const limiter = createLimiter(options.concurrency ?? 1, options.queueLimit);
   const renderTimeout = options.renderTimeout ?? DEFAULT_RENDER_TIMEOUT_MS;
 
-  // Basic middleware
+  // JSON only: Rails sends nothing else. A form-encoded POST needs no CORS
+  // preflight, so parsing one would let any web page drive a local renderer.
   app.use(express.json({ limit: options.bodyLimit ?? "50mb" }));
-  app.use(express.urlencoded({ extended: true }));
 
   // Before the built-in routes, so it affects SSR and health requests too.
   if (options.middleware) {
@@ -201,7 +201,8 @@ export async function startServer<
   if (options.log !== false) {
     console.log(`[SSR] universal-renderer listening on http://${host}:${port}`);
   }
-  if (options.warnDevelopmentBuild !== false) warnIfDevelopmentBuild(process.env.NODE_ENV);
+  if (options.warnDevelopmentBuild !== false)
+    warnIfDevelopmentBuild(process.env.NODE_ENV);
 
   return { app, server, port };
 }

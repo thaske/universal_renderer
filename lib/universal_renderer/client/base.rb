@@ -73,12 +73,24 @@ module UniversalRenderer
       rescue Net::OpenTimeout, Net::ReadTimeout => e
         event[:outcome] = :timeout
         event[:error] = e
-        fail_render(url, uri, event, "timed out: #{e.class.name} - #{e.message}", e)
+        fail_render(
+          url,
+          uri,
+          event,
+          "timed out: #{e.class.name} - #{e.message}",
+          e
+        )
         nil
       rescue StandardError => e
         event[:outcome] = :error
         event[:error] = e
-        fail_render(url, uri, event, "failed: #{e.class.name} - #{e.message}", e)
+        fail_render(
+          url,
+          uri,
+          event,
+          "failed: #{e.class.name} - #{e.message}",
+          e
+        )
         nil
       end
 
@@ -117,7 +129,9 @@ module UniversalRenderer
         target = uri ? uri.to_s : UniversalRenderer.config.url.to_s
 
         UniversalRenderer.log do |log|
-          log.error("SSR fetch request to #{target} #{message} (URL: #{url})")
+          log.error(
+            "SSR fetch request to #{target} #{message} (URL: #{UrlFilter.call(url)})"
+          )
         end
 
         Instrumentation.report(
@@ -126,8 +140,11 @@ module UniversalRenderer
         )
       end
 
-      private_class_method :perform, :build_response, :string_or_nil,
-                           :fail_render, :absolute_path
+      private_class_method :perform,
+                           :build_response,
+                           :string_or_nil,
+                           :fail_render,
+                           :absolute_path
     end
   end
 end

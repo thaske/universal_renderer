@@ -14,6 +14,14 @@ import { HttpError } from "./error";
 // requests, so the renderer must give up first.
 export const DEFAULT_RENDER_TIMEOUT_MS = 2_500;
 
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "(unparseable URL)";
+  }
+}
+
 /**
  * Creates a Server-Side Rendering route handler for Express.
  *
@@ -119,7 +127,8 @@ export function createSSRHandler<TContext extends Record<string, any>>(
         return;
       }
       if (error instanceof RenderTimeoutError) {
-        console.error(`[SSR] ${error.message} (${url})`);
+        // The path only: a query string can carry tokens.
+        console.error(`[SSR] ${error.message} (${pathOf(url)})`);
       }
       return next(error);
     }

@@ -22,20 +22,50 @@ module UniversalRenderer
     MAX_BACKOFF = 30
     # A renderer that ran this long was healthy, so its next restart waits 1s again.
     HEALTHY_AFTER = 60
+    # Variables the renderer inherits from the app server. Everything else is
+    # withheld: the renderer runs every bundled frontend dependency, and none of
+    # them needs the app's database URL or secret key base.
+    INHERITED_ENV = %w[
+      PATH
+      HOME
+      USER
+      LANG
+      LC_ALL
+      TZ
+      TMPDIR
+      NODE_ENV
+      NODE_OPTIONS
+      SSR_VERBOSE_ERRORS
+    ].freeze
 
     attr_reader :pid
 
     # @param command [Array<String>] Renderer command line, run without a shell.
     # @param port [Integer] Passed to the renderer as `SSR_PORT`, and used for health checks.
+    # @param env [Hash{String => String}] Set in the renderer's environment.
+    # @param inherit_env [Array<String>] Variables copied from this process's
+    #   environment on top of {INHERITED_ENV}. No others reach the renderer.
     # @param health_interval [Numeric, nil] Seconds between health checks; `nil` turns them off.
     # @param health_failures [Integer] Failed checks in a row before a restart.
     # @param stop_timeout [Numeric] Seconds to wait after `TERM` before `KILL`.
-    def initialize(command:, port:, # rubocop:disable Metrics/ParameterLists -- the timings exist for tests
-                   env: {}, health_interval: 10, health_failures: 3, stop_timeout: 10,
-                   logger: ->(message) { warn(message) })
+    def initialize(
+      command:,
+      port:, # rubocop:disable Metrics/ParameterLists -- the timings exist for tests
+      env: {},
+      inherit_env: [],
+      health_interval: 10,
+      health_failures: 3,
+      stop_timeout: 10,
+      logger: ->(message) { warn(message) }
+    )
       @command = command
       @port = Integer(port)
-      @env = env.merge("SSR_PORT" => @port.to_s)
+      @env =
+        ENV
+          .to_h
+          .slice(*INHERITED_ENV, *inherit_env)
+          .merge(env)
+          .merge("SSR_PORT" => @port.to_s)
       @health_interval = health_interval
       @health_failures = health_failures
       @stop_timeout = stop_timeout
@@ -111,7 +141,8 @@ module UniversalRenderer
         @mutex.synchronize do
           next if @stopping
 
-          @pid = Process.spawn(@env, *@command, pgroup: true)
+          @pid =
+            Process.spawn(@env, *@command, pgroup: true, unsetenv_others: true)
         end
       log("renderer started (pid=#{pid}, port=#{@port})") if pid
       pid
@@ -135,7 +166,9 @@ module UniversalRenderer
 
     def describe_exit(target, status)
       return "renderer failed to start" unless target
-      return "renderer pid=#{target} exited (reaped by the app server)" unless status
+      unless status
+        return "renderer pid=#{target} exited (reaped by the app server)"
+      end
 
       "renderer pid=#{target} exited (#{status})"
     end
@@ -164,7 +197,11 @@ module UniversalRenderer
         next if strikes < @health_failures
 
         # A failure, not a planned restart: a renderer that keeps wedging backs off.
-        terminate(current_pid, "failed #{strikes} health checks", planned: false)
+        terminate(
+          current_pid,
+          "failed #{strikes} health checks",
+          planned: false
+        )
         strikes = 0
       end
     rescue StandardError => e
@@ -172,9 +209,12 @@ module UniversalRenderer
     end
 
     def healthy?
-      Net::HTTP.start("127.0.0.1", @port, open_timeout: 1, read_timeout: 5) do |http|
-        http.get(HEALTH_PATH).is_a?(Net::HTTPSuccess)
-      end
+      Net::HTTP.start(
+        "127.0.0.1",
+        @port,
+        open_timeout: 1,
+        read_timeout: 5
+      ) { |http| http.get(HEALTH_PATH).is_a?(Net::HTTPSuccess) }
     rescue StandardError
       false
     end
@@ -196,7 +236,9 @@ module UniversalRenderer
       signal(target, "TERM")
       return if wait_for_exit(target, @stop_timeout)
 
-      log("renderer pid=#{target} did not exit within #{@stop_timeout}s, killing it")
+      log(
+        "renderer pid=#{target} did not exit within #{@stop_timeout}s, killing it"
+      )
       signal(target, "KILL")
       wait_for_exit(target, 2)
     end

@@ -39,6 +39,7 @@ module UniversalRenderer
     attr_accessor :stream_path
 
     # Whether `ssr_head`/`ssr_body` run the renderer's HTML through Loofah.
+    # Streaming responses bypass those helpers and are never sanitized.
     #
     # {SSR::Scrubber} is a blocklist, so this is defense in depth over HTML your
     # own renderer produced, not a boundary against attacker-controlled markup.
@@ -64,6 +65,14 @@ module UniversalRenderer
     # tracker, since every failure falls back to client rendering silently.
     attr_accessor :on_error
 
+    # Parameter filters applied to the page URL's query string wherever the gem
+    # reports it: log lines, the `render.universal_renderer` payload, and the
+    # `on_error` context. Same forms as Rails' `filter_parameters`.
+    #
+    # Defaults to nil, meaning the host app's
+    # `Rails.application.config.filter_parameters`.
+    attr_accessor :filter_parameters
+
     attr_reader :http
 
     def initialize
@@ -75,6 +84,7 @@ module UniversalRenderer
       @scrubber = nil
       @auto_include = true
       @on_error = nil
+      @filter_parameters = nil
       @http = Http.new
     end
   end
