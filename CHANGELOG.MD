@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Ruby Gem
+
+#### Changed
+
+- The Puma plugin starts the renderer with an allowlisted environment instead
+  of Puma's whole one. The renderer runs every bundled frontend dependency, and
+  before this each of them could read the app's database URL, secret key base
+  and API keys. It now gets `SSR_PORT`, `PATH`, `HOME`, `USER`, `LANG`,
+  `LC_ALL`, `TZ`, `TMPDIR`, `NODE_ENV`, `NODE_OPTIONS` and
+  `SSR_VERBOSE_ERRORS`. A renderer that reads other variables at runtime needs
+  them named with the new `inherit_env` option.
+- Page URLs in log lines, the `render.universal_renderer` payload and the
+  `on_error` context have their query strings filtered through
+  `filter_parameters`. A new `config.filter_parameters` overrides the host
+  app's. The renderer still receives the unfiltered URL.
+
+### NPM Package
+
+#### Changed
+
+- The server no longer parses `application/x-www-form-urlencoded` bodies. Rails
+  only sends JSON, and a form POST needs no CORS preflight, so any web page
+  could drive a renderer on `localhost`.
+- A render timeout logs the page's path, not its full URL, so query-string
+  tokens stay out of renderer logs.
+
 ## 0.8.0 (Ruby Gem) / 0.8.0 (NPM Package)
 
 ### Ruby Gem
@@ -179,7 +207,7 @@ get it silently wrong.
   bundle into a server-rendered document and hydration never happened. A failed
   stream downgrades first, so the fallback page still reports false.
 - `ssr_streaming?` honours the `enable_ssr` conditions. `enable_ssr streaming:
-  true, only: :show` reported true on every action, so any other action emitted
+true, only: :show` reported true on every action, so any other action emitted
   `<!-- SSR_HEAD -->` and `<!-- SSR_BODY -->` into a page no renderer would ever
   see — the same failure the stream-downgrade path already existed to prevent.
   The per-request decision is now memoized, so a caller's `if:` / `unless:`
@@ -204,10 +232,11 @@ get it silently wrong.
   whose keys drop the namespace prefix, so `xlink:href` arrived as `"href"` and
   the value lookup under that name returned nil. An empty value reads as safe, so
   the attribute survived intact — and `<svg><a xlink:href="javascript:...">` is a
-  live link. It now iterates attribute *nodes* and matches on the qualified name.
+  live link. It now iterates attribute _nodes_ and matches on the qualified name.
 
   The specs hid this by testing only a bare `SanitizeHelper`, which defaults to
   HTML4. Every scrubber example now runs against both vendors.
+
 - **Fixed two more working XSS bypasses in the scrubber**, both verified end to end
   against a real browser. They predate this release; the mechanism is a parse
   mismatch between Loofah and the browser, on elements that switch parsing
@@ -222,6 +251,7 @@ get it silently wrong.
 
   All four elements are now removed outright. None has any business in a server
   render, and both payloads are pinned by tests.
+
 - Documented what the scrubber is, since the previous framing overclaimed: it is
   a blocklist, so it is defense in depth over HTML your own renderer produced,
   not a boundary against attacker-controlled markup. Escape untrusted data
@@ -241,7 +271,7 @@ get it silently wrong.
     scripts and loads no external references, and bundlers routinely inline icons
     this way, so otherwise every inlined logo vanished from the server render.
     They remain blocked on `<a href>`, `<object data>`, and every other element
-    and attribute, where the SVG *would* execute as a document. `<source>`
+    and attribute, where the SVG _would_ execute as a document. `<source>`
     inside `<picture>` gets the same allowance, since it feeds the same
     restricted image mode; `<source>` inside `<video>`/`<audio>` does not.
 
@@ -315,7 +345,7 @@ get it silently wrong.
 
 - `universal-renderer/shim` and `/shim/auto`. Server rendering does need browser
   globals — `renderToString` evaluates every module in the graph and every render
-  body, and a client-first app reaches for `window` in both — but *which* globals
+  body, and a client-first app reaches for `window` in both — but _which_ globals
   is a property of the graph, not of SSR. A library version is guesses: too small
   to boot the app, too large to reason about, and defining `window` at all flips
   `typeof window === "undefined"` process-wide, which is how every library

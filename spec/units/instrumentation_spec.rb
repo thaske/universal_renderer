@@ -6,15 +6,17 @@ RSpec.describe UniversalRenderer::Instrumentation do
   let(:events) { [] }
   let(:reported) { [] }
   let(:subscription) do
-    ActiveSupport::Notifications.subscribe(described_class::NOTIFICATION) do |event|
-      events << event
-    end
+    ActiveSupport::Notifications.subscribe(
+      described_class::NOTIFICATION
+    ) { |event| events << event }
   end
 
   before do
     UniversalRenderer::Client::HttpPool.reset!
     UniversalRenderer.config.url = "http://ssr.example.test"
-    UniversalRenderer.config.on_error = ->(error, context) { reported << [error, context] }
+    UniversalRenderer.config.on_error = ->(error, context) do
+      reported << [error, context]
+    end
 
     subscription
   end
@@ -26,7 +28,9 @@ RSpec.describe UniversalRenderer::Instrumentation do
   end
 
   def stub_http(response)
-    allow(UniversalRenderer::Client::HttpPool).to receive(:request).and_return(response)
+    allow(UniversalRenderer::Client::HttpPool).to receive(:request).and_return(
+      response
+    )
   end
 
   def http_response(klass, code, body)
@@ -47,7 +51,13 @@ RSpec.describe UniversalRenderer::Instrumentation do
       http_response(
         Net::HTTPOK,
         "200",
-        { head: "<title>t</title>", body: "<div></div>", payload: { "a" => 1 } }.to_json
+        {
+          head: "<title>t</title>",
+          body: "<div></div>",
+          payload: {
+            "a" => 1
+          }
+        }.to_json
       )
     )
 
@@ -67,7 +77,9 @@ RSpec.describe UniversalRenderer::Instrumentation do
     UniversalRenderer.config.url = nil
     expect(UniversalRenderer::Client::HttpPool).not_to receive(:request)
 
-    expect(UniversalRenderer::Client::Base.call("http://example.com/p", {})).to be_nil
+    expect(
+      UniversalRenderer::Client::Base.call("http://example.com/p", {})
+    ).to be_nil
     expect(events.first.payload[:outcome]).to eq(:not_configured)
     expect(reported).to be_empty
   end
@@ -75,18 +87,44 @@ RSpec.describe UniversalRenderer::Instrumentation do
   it "records an HTTP error and reports it" do
     stub_http(http_response(Net::HTTPInternalServerError, "500", "boom"))
 
-    expect(UniversalRenderer::Client::Base.call("http://example.com/p", {})).to be_nil
+    expect(
+      UniversalRenderer::Client::Base.call("http://example.com/p", {})
+    ).to be_nil
 
     expect(events.first.payload).to include(outcome: :http_error, status: 500)
     expect(reported.size).to eq(1)
     expect(reported.first.last).to include(outcome: :http_error, status: 500)
   end
 
-  it "records a timeout and reports it" do
-    allow(UniversalRenderer::Client::HttpPool).to receive(:request)
-      .and_raise(Net::ReadTimeout)
+  it "filters the page URL it reports but sends the renderer the real one" do
+    UniversalRenderer.config.filter_parameters = %i[token]
+    sent = nil
+    allow(UniversalRenderer::Client::HttpPool).to receive(
+      :request
+    ) do |_uri, _timeout, request|
+      sent = JSON.parse(request.body)["url"]
+      http_response(Net::HTTPInternalServerError, "500", "boom")
+    end
 
-    expect(UniversalRenderer::Client::Base.call("http://example.com/p", {})).to be_nil
+    UniversalRenderer::Client::Base.call("http://example.com/p?token=abc", {})
+
+    expect(sent).to eq("http://example.com/p?token=abc")
+    expect(events.first.payload[:url]).to eq(
+      "http://example.com/p?token=[FILTERED]"
+    )
+    expect(reported.first.last[:url]).to eq(
+      "http://example.com/p?token=[FILTERED]"
+    )
+  end
+
+  it "records a timeout and reports it" do
+    allow(UniversalRenderer::Client::HttpPool).to receive(:request).and_raise(
+      Net::ReadTimeout
+    )
+
+    expect(
+      UniversalRenderer::Client::Base.call("http://example.com/p", {})
+    ).to be_nil
 
     expect(events.first.payload[:outcome]).to eq(:timeout)
     expect(reported.first.first).to be_a(Net::ReadTimeout)
@@ -94,10 +132,13 @@ RSpec.describe UniversalRenderer::Instrumentation do
 
   it "does not let a raising on_error callback break the fallback" do
     UniversalRenderer.config.on_error = ->(*) { raise "tracker down" }
-    allow(UniversalRenderer::Client::HttpPool).to receive(:request).and_raise("nope")
+    allow(UniversalRenderer::Client::HttpPool).to receive(:request).and_raise(
+      "nope"
+    )
 
-    expect { UniversalRenderer::Client::Base.call("http://example.com/p", {}) }
-      .not_to raise_error
+    expect {
+      UniversalRenderer::Client::Base.call("http://example.com/p", {})
+    }.not_to raise_error
   end
 
   it "records an unconfigured stream distinctly without reporting an error" do
@@ -122,19 +163,20 @@ RSpec.describe UniversalRenderer::Instrumentation do
 
   it "reports stream HTTP errors with the request URL and status" do
     stream_uri = URI.parse("http://ssr.example.test/stream")
-    allow(UniversalRenderer::Client::Stream::Setup)
-      .to receive(:build_stream_request_components)
-      .and_return([stream_uri, double("http"), double("request")])
-    allow(UniversalRenderer::Client::Stream::Execution)
-      .to receive(:perform_streaming) do |*, &failure|
-        failure.call(
-          StandardError.new("SSR stream server responded with 503 Unavailable"),
-          outcome: :http_error,
-          status: 503,
-          stage: :response
-        )
-        false
-      end
+    allow(UniversalRenderer::Client::Stream::Setup).to receive(
+      :build_stream_request_components
+    ).and_return([stream_uri, double("http"), double("request")])
+    allow(UniversalRenderer::Client::Stream::Execution).to receive(
+      :perform_streaming
+    ) do |*, &failure|
+      failure.call(
+        StandardError.new("SSR stream server responded with 503 Unavailable"),
+        outcome: :http_error,
+        status: 503,
+        stage: :response
+      )
+      false
+    end
 
     result =
       UniversalRenderer::Client::Stream.call(
@@ -188,14 +230,19 @@ RSpec.describe UniversalRenderer::Instrumentation do
 
   it "does not report a partial stream failure as successful" do
     stream_uri = URI.parse("http://ssr.example.test/stream")
-    allow(UniversalRenderer::Client::Stream::Setup)
-      .to receive(:build_stream_request_components)
-      .and_return([stream_uri, double("http"), double("request")])
-    allow(UniversalRenderer::Client::Stream::Execution)
-      .to receive(:perform_streaming) do |*, &failure|
-        failure.call(IOError.new("transfer failed"), outcome: :error, stage: :transfer)
-        true
-      end
+    allow(UniversalRenderer::Client::Stream::Setup).to receive(
+      :build_stream_request_components
+    ).and_return([stream_uri, double("http"), double("request")])
+    allow(UniversalRenderer::Client::Stream::Execution).to receive(
+      :perform_streaming
+    ) do |*, &failure|
+      failure.call(
+        IOError.new("transfer failed"),
+        outcome: :error,
+        stage: :transfer
+      )
+      true
+    end
 
     result =
       UniversalRenderer::Client::Stream.call(
@@ -206,7 +253,10 @@ RSpec.describe UniversalRenderer::Instrumentation do
       )
 
     expect(result).to be(true)
-    expect(events.first.payload).to include(outcome: :error, error: an_instance_of(IOError))
+    expect(events.first.payload).to include(
+      outcome: :error,
+      error: an_instance_of(IOError)
+    )
     expect(reported.first.last).to include(
       url: "http://example.com/p",
       outcome: :error,

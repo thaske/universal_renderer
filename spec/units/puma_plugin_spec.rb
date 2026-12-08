@@ -9,13 +9,32 @@ require "puma/plugin/universal_renderer"
 RSpec.describe "Puma plugin :universal_renderer" do
   describe UniversalRenderer::PumaPlugin do
     it "takes each option from the plugin, then the environment, then the default" do
-      options = described_class.resolve({ port: 4000 }, env: { "SSR_BUNDLE" => "build/ssr.mjs" })
+      options =
+        described_class.resolve(
+          { port: 4000 },
+          env: {
+            "SSR_BUNDLE" => "build/ssr.mjs"
+          }
+        )
 
-      expect(options).to eq(runtime: "bun", bundle: "build/ssr.mjs", port: 4000)
+      expect(options).to eq(
+        runtime: "bun",
+        bundle: "build/ssr.mjs",
+        port: 4000,
+        inherit_env: []
+      )
+    end
+
+    it "passes extra inherited variables through as strings" do
+      options = described_class.resolve({ inherit_env: [:SENTRY_DSN] }, env: {})
+
+      expect(options[:inherit_env]).to eq(["SENTRY_DSN"])
     end
 
     it "rejects unknown options, so a typo does not silently fall back to a default" do
-      expect { described_class.resolve({ bundel: "x" }, env: {}) }.to raise_error(ArgumentError, /bundel/)
+      expect {
+        described_class.resolve({ bundel: "x" }, env: {})
+      }.to raise_error(ArgumentError, /bundel/)
     end
   end
 
@@ -27,7 +46,9 @@ RSpec.describe "Puma plugin :universal_renderer" do
     let(:plugin_options) do
       "runtime: #{RbConfig.ruby.inspect}, bundle: #{fake_renderer.inspect}, port: #{renderer_port}"
     end
-    let(:fake_renderer) { File.expand_path("../fixtures/fake_renderer.rb", __dir__) }
+    let(:fake_renderer) do
+      File.expand_path("../fixtures/fake_renderer.rb", __dir__)
+    end
     let(:puma_pid) do
       config = File.join(dir, "puma.rb")
       File.write(config, <<~RUBY)
@@ -73,7 +94,10 @@ RSpec.describe "Puma plugin :universal_renderer" do
     end
 
     def renderer_pids
-      puma_log.scan(/renderer started \(pid=(\d+)/).flatten.map { |pid| Integer(pid) }
+      puma_log
+        .scan(/renderer started \(pid=(\d+)/)
+        .flatten
+        .map { |pid| Integer(pid) }
     end
 
     def get(port)
@@ -102,7 +126,10 @@ RSpec.describe "Puma plugin :universal_renderer" do
 
     it "starts one renderer for the cluster and stops it with Puma" do
       puma_pid
-      wait_until { get(app_port)&.body == "app" && get(renderer_port).is_a?(Net::HTTPSuccess) }
+      wait_until do
+        get(app_port)&.body == "app" &&
+          get(renderer_port).is_a?(Net::HTTPSuccess)
+      end
       expect(renderer_pids.size).to eq(1)
 
       Process.kill("TERM", puma_pid)
@@ -111,7 +138,9 @@ RSpec.describe "Puma plugin :universal_renderer" do
       expect(alive?(renderer_pids.first)).to be(false)
       # Puma runs `after_stopped` in its signal handler. The renderer must stop
       # there, not only through the at_exit fallback.
-      expect(puma_log).to include("stopping renderer pid=#{renderer_pids.first} (stopping)")
+      expect(puma_log).to include(
+        "stopping renderer pid=#{renderer_pids.first} (stopping)"
+      )
       expect(puma_log).not_to include("ThreadError")
     end
 
@@ -122,7 +151,9 @@ RSpec.describe "Puma plugin :universal_renderer" do
 
       Process.kill("USR2", puma_pid)
 
-      wait_until { renderer_pids.size == 2 && get(renderer_port).is_a?(Net::HTTPSuccess) }
+      wait_until do
+        renderer_pids.size == 2 && get(renderer_port).is_a?(Net::HTTPSuccess)
+      end
       expect(alive?(first_renderer)).to be(false)
       expect(puma_log).not_to include("EADDRINUSE")
     end
@@ -134,20 +165,26 @@ RSpec.describe "Puma plugin :universal_renderer" do
 
       Process.kill("USR1", puma_pid)
 
-      wait_until { renderer_pids.size == 2 && get(renderer_port).is_a?(Net::HTTPSuccess) }
+      wait_until do
+        renderer_pids.size == 2 && get(renderer_port).is_a?(Net::HTTPSuccess)
+      end
       expect(alive?(first_renderer)).to be(false)
       expect(puma_log.scan(/restarting in \d+s/)).to eq(["restarting in 1s"])
     end
 
     context "when the bundle has not been built" do
       let(:bundle) { File.join(dir, "ssr-build/server.mjs") }
-      let(:plugin_options) { "bundle: #{bundle.inspect}, port: #{renderer_port}" }
+      let(:plugin_options) do
+        "bundle: #{bundle.inspect}, port: #{renderer_port}"
+      end
 
       it "serves the app without a renderer" do
         puma_pid
         wait_until { get(app_port)&.body == "app" }
 
-        expect(puma_log).to include("#{bundle} missing, serving client-rendered pages only")
+        expect(puma_log).to include(
+          "#{bundle} missing, serving client-rendered pages only"
+        )
         expect(renderer_pids).to be_empty
       end
     end

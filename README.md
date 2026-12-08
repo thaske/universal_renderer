@@ -88,12 +88,12 @@ controller called `enable_ssr`.
 
 ### Props
 
-| Method                          | Effect                                                          |
-| ------------------------------- | --------------------------------------------------------------- |
-| `add_prop(key, value)`          | Sets one prop. Also takes a hash.                               |
-| `push_prop(key, value)`         | Appends to an array prop.                                       |
-| `add_query_data(key, data)`     | Adds a React Query cache entry under the `react_query` prop.     |
-| `ssr_props`                     | The accumulated hash, if you need to inspect or merge it.        |
+| Method                      | Effect                                                       |
+| --------------------------- | ------------------------------------------------------------ |
+| `add_prop(key, value)`      | Sets one prop. Also takes a hash.                            |
+| `push_prop(key, value)`     | Appends to an array prop.                                    |
+| `add_query_data(key, data)` | Adds a React Query cache entry under the `react_query` prop. |
+| `ssr_props`                 | The accumulated hash, if you need to inspect or merge it.    |
 
 ## Rendering in the layout
 
@@ -128,7 +128,7 @@ dehydrated query cache, the class names a CSS-in-JS library already wrote into
 UniversalRenderer.configure do |c|
   c.url = ENV.fetch("UNIVERSAL_RENDERER_URL", "http://localhost:3001")
   c.timeout = 3
-  c.stream_path = "/stream"       # must match the Node side's `paths`
+  c.stream_path = "/stream" # must match the Node side's `paths`
   c.http.pool_size = 5
 end
 ```
@@ -136,16 +136,17 @@ end
 The gem never reads ENV itself; bind whatever keys you like in the initializer.
 The suggested prefix is `UNIVERSAL_RENDERER_*`.
 
-| Option         | Default          | Notes                                                            |
-| -------------- | ---------------- | ---------------------------------------------------------------- |
-| `url`          | `nil`            | Blank disables SSR entirely.                                     |
-| `timeout`      | `3`              | Open and read timeout, seconds.                                  |
-| `render_path`  | `nil`            | `nil` uses the path already in `url`.                            |
-| `stream_path`  | `"/stream"`      | Must match the Node side.                                        |
-| `sanitize`     | `true`           | See below.                                                       |
-| `scrubber`     | `Scrubber.new`   | Any `Loofah::Scrubber`.                                          |
-| `auto_include` | `true`           | `false` to include `Renderable` per controller instead.          |
-| `on_error`     | `nil`            | `->(error, context) { ... }`                                     |
+| Option              | Default        | Notes                                                    |
+| ------------------- | -------------- | -------------------------------------------------------- |
+| `url`               | `nil`          | Blank disables SSR entirely.                             |
+| `timeout`           | `3`            | Open and read timeout, seconds.                          |
+| `render_path`       | `nil`          | `nil` uses the path already in `url`.                    |
+| `stream_path`       | `"/stream"`    | Must match the Node side.                                |
+| `sanitize`          | `true`         | See below.                                               |
+| `scrubber`          | `Scrubber.new` | Any `Loofah::Scrubber`.                                  |
+| `auto_include`      | `true`         | `false` to include `Renderable` per controller instead.  |
+| `on_error`          | `nil`          | `->(error, context) { ... }`                             |
+| `filter_parameters` | `nil`          | `nil` uses `Rails.application.config.filter_parameters`. |
 
 ### Sanitization
 
@@ -173,16 +174,26 @@ healthy renderer from one that has been down for a week:
 
 ```ruby
 ActiveSupport::Notifications.subscribe("render.universal_renderer") do |event|
-  StatsD.timing("ssr.duration", event.duration,
-                tags: ["outcome:#{event.payload[:outcome]}"])
+  StatsD.timing(
+    "ssr.duration",
+    event.duration,
+    tags: ["outcome:#{event.payload[:outcome]}"]
+  )
 end
 
-c.on_error = ->(error, context) { Sentry.capture_exception(error, extra: context) }
+c.on_error = ->(error, context) do
+  Sentry.capture_exception(error, extra: context)
+end
 ```
 
 `outcome` is one of `:ok`, `:not_configured`, `:http_error`, `:timeout`, `:error`.
 The notification fires even when no renderer URL is configured; `on_error` is
 reserved for failures after a configured render is attempted.
+
+The page URL in log lines, the notification's `:url` and the `on_error` context
+has its query string run through `filter_parameters`, so `?invite_token=abc`
+reports as `?invite_token=[FILTERED]` under Rails' default `:token` filter. The
+renderer still receives the real URL. A secret in a path segment is not caught.
 
 ## The renderer
 
@@ -377,7 +388,7 @@ export default defineSsrConfig({
 ```
 
 `defineSsrConfig` exists because a Rails SSR build has six settings that are each
-wrong by default and each fail *silently* — you get a bundle, it just renders the
+wrong by default and each fail _silently_ — you get a bundle, it just renders the
 wrong thing. Note in particular what is **absent**: `vite-plugin-rails`, which is
 built for the client manifest pipeline and overrides entrypoints and outDir. List
 only the plugins the render itself needs; your client build keeps using
@@ -443,16 +454,27 @@ per server, not one per worker. The plugin:
   stalled render, a blocked event loop);
 - stops it with Puma, and replaces it on a hot (`USR2`) or phased (`USR1`)
   restart, so a phased restart also picks up a new bundle;
-- skips it, with a log line, when the bundle has not been built.
+- skips it, with a log line, when the bundle has not been built;
+- starts it with an allowlisted environment, not Puma's.
+
+The renderer runs every frontend dependency you bundled into it, so it does not
+inherit the app's secrets. It gets `SSR_PORT` and `PATH`, `HOME`, `USER`, `LANG`,
+`LC_ALL`, `TZ`, `TMPDIR`, `NODE_ENV`, `NODE_OPTIONS` and `SSR_VERBOSE_ERRORS`
+when set. Name anything else it reads at runtime with `inherit_env`:
+
+```ruby
+universal_renderer inherit_env: %w[SENTRY_DSN]
+```
 
 Each start, exit and restart is logged with a `[universal_renderer]` prefix. Each
 option falls back to an environment variable, then to the default:
 
-| Option    | Variable      | Default                | Purpose                               |
-| --------- | ------------- | ---------------------- | ------------------------------------- |
-| `runtime` | `SSR_RUNTIME` | `bun`                  | Set to `node` if not Bun.             |
-| `bundle`  | `SSR_BUNDLE`  | `ssr-build/server.mjs` | Built renderer entry.                 |
-| `port`    | `SSR_PORT`    | `3001`                 | Passed to the renderer as `SSR_PORT`. |
+| Option        | Variable      | Default                | Purpose                                |
+| ------------- | ------------- | ---------------------- | -------------------------------------- |
+| `runtime`     | `SSR_RUNTIME` | `bun`                  | Set to `node` if not Bun.              |
+| `bundle`      | `SSR_BUNDLE`  | `ssr-build/server.mjs` | Built renderer entry.                  |
+| `port`        | `SSR_PORT`    | `3001`                 | Passed to the renderer as `SSR_PORT`.  |
+| `inherit_env` | (none)        | `[]`                   | Extra variables the renderer inherits. |
 
 #### Other app servers
 

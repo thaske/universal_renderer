@@ -12,7 +12,7 @@ module UniversalRenderer
     #     StatsD.timing("ssr.duration", event.duration, tags: ["outcome:#{event.payload[:outcome]}"])
     #   end
     #
-    # Payload keys: `:url`, `:mode` (`:blocking` or `:streaming`), `:outcome`
+    # Payload keys: `:url` (query string filtered, see {UrlFilter}), `:mode` (`:blocking` or `:streaming`), `:outcome`
     # (`:ok`, `:not_configured`, `:http_error`, `:timeout`, or `:error`),
     # and `:status` / `:error` where applicable.
     NOTIFICATION = "render.universal_renderer"
@@ -22,7 +22,7 @@ module UniversalRenderer
     # Instruments one render attempt. The block receives the mutable payload so
     # it can record the outcome it reached.
     def instrument(url:, mode:)
-      payload = { url: url, mode: mode, outcome: :ok }
+      payload = { url: UrlFilter.call(url), mode: mode, outcome: :ok }
 
       ActiveSupport::Notifications.instrument(NOTIFICATION, payload) do
         yield payload
@@ -38,9 +38,7 @@ module UniversalRenderer
       callback.call(error, context)
     rescue StandardError => e
       UniversalRenderer.log do |log|
-        log.error(
-          "on_error callback raised: #{e.class.name} - #{e.message}"
-        )
+        log.error("on_error callback raised: #{e.class.name} - #{e.message}")
       end
     end
   end
