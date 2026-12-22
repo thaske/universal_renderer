@@ -34,7 +34,7 @@ module UniversalRenderer
       return if options[:skip_frontend]
 
       template "ssr/globals.ts", "#{frontend_dir}/ssr/globals.ts"
-      template "ssr/config.ts", "#{frontend_dir}/ssr/config.ts"
+      template "ssr/render.ts", "#{frontend_dir}/ssr/render.ts"
       template "ssr/server.ts", "#{frontend_dir}/ssr/server.ts"
       template "ssr/dev.ts", "#{frontend_dir}/ssr/dev.ts"
       template "vite.config.ssr.mts", "vite.config.ssr.mts"
@@ -53,18 +53,18 @@ module UniversalRenderer
       if options[:skip_frontend]
         say_status "", "  1. Review config/initializers/universal_renderer.rb"
         say_status "", "  2. Connect your existing renderer to that endpoint"
-        say_status "", "  3. Opt a controller in with `enable_ssr` or `render_ssr`"
+        say_status "", "  3. Call `render_ssr` in a controller action"
         return
       end
 
       say_status "", "  1. bun add universal-renderer   (or npm/yarn)"
-      say_status "", "  2. Fill in #{frontend_dir}/ssr/config.ts — the render itself"
+      say_status "", "  2. Fill in #{frontend_dir}/ssr/render.ts — the render itself"
       say_status "", "  3. Add the renderer to Procfile.dev:"
       say_status "", "       ssr: bun #{frontend_dir}/ssr/dev.ts"
       say_status "", "  4. Add a build script to package.json:"
       say_status "",
                  '       "build:ssr": "vite -c vite.config.ssr.mts build"'
-      say_status "", "  5. Opt a controller in with `enable_ssr` or `render_ssr`"
+      say_status "", "  5. Call `render_ssr` in a controller action"
       return if options[:skip_deploy]
 
       case puma_setup

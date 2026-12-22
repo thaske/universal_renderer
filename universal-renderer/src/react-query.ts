@@ -55,3 +55,30 @@ export function hydrateReactQuery(
 
   return seeded;
 }
+
+type ObservableQueryCache = {
+  getQueryCache(): {
+    getAll(): Array<{
+      queryKey: readonly unknown[];
+      state: { data: unknown };
+      options: { enabled?: unknown };
+    }>;
+  };
+};
+
+/**
+ * Keys of the enabled queries a render used without data. Call it after
+ * rendering: each one is a section that crawlers see as a loading state.
+ */
+export function queriesWithoutData(
+  client: ObservableQueryCache,
+): Array<readonly unknown[]> {
+  return client
+    .getQueryCache()
+    .getAll()
+    .filter(
+      ({ state, options }) =>
+        state.data === undefined && options.enabled !== false,
+    )
+    .map(({ queryKey }) => queryKey);
+}

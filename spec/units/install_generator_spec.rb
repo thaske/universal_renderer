@@ -71,15 +71,14 @@ RSpec.describe UniversalRenderer::InstallGenerator do
     end
   end
 
-  it "generates timeouts with the renderer finishing first" do
+  it "generates a renderer that serves the render function" do
     Dir.mktmpdir do |destination|
       generate(destination)
+      ssr = File.join(destination, "app/frontend/ssr")
 
-      initializer = File.read(File.join(destination, "config/initializers/universal_renderer.rb"))
-      server = File.read(File.join(destination, "app/frontend/ssr/server.ts"))
-
-      expect(initializer).to include("c.timeout = 3")
-      expect(server).to include("renderTimeout: 2_500")
+      expect(File.read(File.join(ssr, "server.ts"))).to include('import("./render")', "startServer(render)")
+      expect(File.read(File.join(ssr, "dev.ts"))).to include('startDevServer("app/frontend/ssr/render.ts")')
+      expect(File.read(File.join(ssr, "render.ts"))).to include("export default render")
     end
   end
 end
