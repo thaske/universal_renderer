@@ -253,6 +253,25 @@ describe("render timeout", () => {
     expect(res.status).toBe(504);
   });
 
+  it("logs a timed-out render's path without its query string", async () => {
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const app = await createServer({
+      setup: async () => ({}),
+      render: () => new Promise<never>(() => {}),
+      renderTimeout: 30,
+    });
+    const base = await listen(app);
+
+    await render(base, { url: "http://x/invites?token=secret", props: {} });
+
+    const logged = error.mock.calls.map((call) => call.join(" ")).join("\n");
+    expect(logged).toContain("(/invites)");
+    expect(logged).not.toContain("secret");
+    error.mockRestore();
+  });
+
   // The stuck render still owns its slot on purpose: it is still touching
   // module state. Nothing inside the process can clear that, so the only honest
   // thing to do is say so from outside.

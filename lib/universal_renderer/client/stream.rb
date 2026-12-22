@@ -108,14 +108,15 @@ module UniversalRenderer
       end
 
       def self.initialize_event(event, url)
-        event[:url] ||= url
+        event[:url] ||= UrlFilter.call(url)
         event[:mode] ||= :streaming
         event[:outcome] ||= :ok
       end
 
       def self.failure_outcome(error)
-        return :timeout if error.is_a?(Net::OpenTimeout) ||
-                           error.is_a?(Net::ReadTimeout)
+        if error.is_a?(Net::OpenTimeout) || error.is_a?(Net::ReadTimeout)
+          return :timeout
+        end
 
         :error
       end

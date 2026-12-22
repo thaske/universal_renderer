@@ -1,5 +1,6 @@
 require "universal_renderer/version"
 require "universal_renderer/configuration"
+require "universal_renderer/url_filter"
 require "universal_renderer/instrumentation"
 require "universal_renderer/ssr/helpers"
 require "universal_renderer/renderable"
@@ -35,8 +36,7 @@ module UniversalRenderer
     end
 
     def logger=(logger)
-      @logger =
-        logger.nil? ? nil : ActiveSupport::TaggedLogging.new(logger)
+      @logger = logger.nil? ? nil : ActiveSupport::TaggedLogging.new(logger)
     end
 
     # Tags every block of log output with the gem name so host app logs stay

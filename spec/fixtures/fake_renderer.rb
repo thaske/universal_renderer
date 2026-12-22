@@ -8,7 +8,14 @@
 #   crash        exits immediately with status 1
 #   ignore_term  answers 200 and ignores SIGTERM
 #   with_child   answers 200 and starts a `sleep` child, writing its pid to FAKE_RENDERER_CHILD_PID
+#
+# FAKE_RENDERER_ENV_FILE, when set, receives the names of every variable in the
+# renderer's environment, one per line.
 require "socket"
+
+if (env_file = ENV.fetch("FAKE_RENDERER_ENV_FILE", nil))
+  File.write(env_file, ENV.keys.join("\n"))
+end
 
 mode = ENV.fetch("FAKE_RENDERER_MODE", "healthy")
 exit 1 if mode == "crash"
@@ -25,7 +32,9 @@ status = mode == "unhealthy" ? "500 Internal Server Error" : "200 OK"
 loop do
   client = server.accept
   client.gets
-  client.write("HTTP/1.1 #{status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+  client.write(
+    "HTTP/1.1 #{status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+  )
   client.close
 rescue Errno::EPIPE, Errno::ECONNRESET
   next
