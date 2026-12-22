@@ -34,7 +34,7 @@ module UniversalRenderer
       return if options[:skip_frontend]
 
       template "ssr/globals.ts", "#{frontend_dir}/ssr/globals.ts"
-      template "ssr/render.ts", "#{frontend_dir}/ssr/render.ts"
+      template "ssr/render.tsx", "#{frontend_dir}/ssr/render.tsx"
       template "ssr/server.ts", "#{frontend_dir}/ssr/server.ts"
       template "ssr/dev.ts", "#{frontend_dir}/ssr/dev.ts"
       template "vite.config.ssr.mts", "vite.config.ssr.mts"
@@ -58,7 +58,7 @@ module UniversalRenderer
       end
 
       say_status "", "  1. bun add universal-renderer   (or npm/yarn)"
-      say_status "", "  2. Fill in #{frontend_dir}/ssr/render.ts — the render itself"
+      say_status "", "  2. Fill in #{frontend_dir}/ssr/render.tsx — the render itself"
       say_status "", "  3. Add the renderer to Procfile.dev:"
       say_status "", "       ssr: bun #{frontend_dir}/ssr/dev.ts"
       say_status "", "  4. Add a build script to package.json:"

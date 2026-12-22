@@ -77,8 +77,8 @@ RSpec.describe UniversalRenderer::InstallGenerator do
       ssr = File.join(destination, "app/frontend/ssr")
 
       expect(File.read(File.join(ssr, "server.ts"))).to include('import("./render")', "startServer(render)")
-      expect(File.read(File.join(ssr, "dev.ts"))).to include('startDevServer("app/frontend/ssr/render.ts")')
-      expect(File.read(File.join(ssr, "render.ts"))).to include("export default render")
+      expect(File.read(File.join(ssr, "dev.ts"))).to include('startDevServer("app/frontend/ssr/render.tsx")')
+      expect(File.read(File.join(ssr, "render.tsx"))).to include("export default render")
     end
   end
 end

@@ -7,7 +7,7 @@ import type { UserConfig } from "vite";
 export type SsrBuildOptions = Omit<UserConfig, "build"> & {
   /**
    * SSR entry module, relative to `root`. This is the production entry — the
-   * one that calls `startServer`, not the render config.
+   * one that calls `startServer`, not the render function.
    */
   entry: string;
 

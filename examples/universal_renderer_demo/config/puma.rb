@@ -36,3 +36,9 @@ plugin :tmp_restart
 # Specify the PID file. Defaults to tmp/pids/server.pid in development.
 # In other environments, only set the PID file if requested.
 pidfile ENV["PIDFILE"] if ENV["PIDFILE"]
+
+# Runs the SSR renderer beside Puma, and restarts it when it exits or
+# stops answering /health. Production only: in development, Procfile.dev
+# runs the development renderer on the same port.
+# Options: `universal_renderer runtime: "bun", bundle: "ssr-build/server.mjs", port: 3001`.
+plugin :universal_renderer if ENV.fetch("RAILS_ENV", "development") == "production"

@@ -9,8 +9,8 @@ module UniversalRenderer
   # The renderer must not take the app server down with it: when it is gone,
   # Rails falls back to client rendering, a degraded page rather than an outage.
   # Nothing else notices that either, so this restarts it when it exits, and
-  # when it is alive but stops answering its health endpoint (a render that never
-  # settles holds its concurrency slot forever, see "Render timeout and health").
+  # when it is alive but /health stops answering 200 (a render that never settles
+  # blocks every render queued behind it).
   #
   # Plain Ruby with no Rails dependency: the Puma plugin runs it in the Puma
   # master, which may not have loaded the app.
@@ -35,7 +35,6 @@ module UniversalRenderer
       TMPDIR
       NODE_ENV
       NODE_OPTIONS
-      SSR_VERBOSE_ERRORS
     ].freeze
 
     attr_reader :pid

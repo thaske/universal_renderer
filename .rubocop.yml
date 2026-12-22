@@ -89,9 +89,15 @@ RSpec/MultipleMemoizedHelpers:
 RSpec/NestedGroups:
   Max: 4
 
-Metrics/ClassLength:
+# The specs define one-off controllers inside a gem, which has no
+# ApplicationController or view files.
+Rails/ApplicationController:
   Exclude:
-    - "spec/integration/test_server_generator.rb"
+    - "spec/**/*"
+
+Rails/RenderInline:
+  Exclude:
+    - "spec/**/*"
 
 # Capybara cops causing errors - disable for now
 RSpec/PredicateMatcher:

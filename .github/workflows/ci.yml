@@ -75,9 +75,9 @@ jobs:
         working-directory: universal-renderer
         run: bun run build
 
-      - name: Verify package entry points
+      - name: Check types
         working-directory: universal-renderer
-        run: bun run test:package
+        run: bunx tsc --noEmit
 
       - name: Run TypeScript tests with Bun
         working-directory: universal-renderer
@@ -130,23 +130,40 @@ jobs:
           name: integration-test-results-bun
           path: tmp/integration-results-bun.json
 
-  test-summary:
+  demo:
     runs-on: ubuntu-latest
-    name: Test Summary Report
-    needs: [lint, ruby-tests, typescript-tests, integration-tests]
-    if: always()
+    name: Demo App
+    defaults:
+      run:
+        working-directory: examples/universal_renderer_demo
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download all test artifacts
-        uses: actions/download-artifact@v4
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
         with:
-          path: test-results/
+          ruby-version: ${{ env.RUBY_VERSION }}
+          bundler-cache: true
+          working-directory: examples/universal_renderer_demo
 
-      - name: Generate test summary
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Build the npm package
+        working-directory: .
+        run: npm install --no-save --no-package-lock && cd universal-renderer && bun run build
+
+      - name: Install and check types
+        run: bun install --frozen-lockfile && bunx tsc --noEmit
+
+      - name: Build for production
+        run: RAILS_ENV=production bin/rails assets:precompile
+
+      - name: Serve a server-rendered page
         run: |
-          .github/scripts/generate-test-summary.sh \
-            "${{ needs.ruby-tests.result }}" \
-            "${{ needs.typescript-tests.result }}" \
-            "${{ needs.integration-tests.result }}"
+          RAILS_ENV=production bundle exec puma -C config/puma.rb &
+          curl -sf --retry 20 --retry-delay 1 --retry-connrefused localhost:3001/health
+          curl -sf --retry 20 --retry-delay 1 --retry-connrefused localhost:3000/ | grep "<h1>Hello from Rails</h1>"

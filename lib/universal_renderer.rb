@@ -17,6 +17,6 @@ module UniversalRenderer
   mattr_accessor :timeout, default: 3
 
   # Raise on a failed render instead of falling back. A fallback page looks
-  # normal in a browser, so turn this on in development and test.
+  # normal in a browser, so turn this on in development.
   mattr_accessor :raise_on_failure, default: false
 end

@@ -3,28 +3,25 @@
   "type": "module",
   "packageManager": "bun@1.3.14",
   "scripts": {
-    "dev": "bunx vite dev",
-    "ssr:dev": "bun app/frontend/ssr/ssr.tsx",
-    "ssr:dev:bundle": "bun run build:ssr && bun public/vite-ssr-http/ssr.js",
-    "build:client": "bunx vite build",
-    "build:ssr": "./bin/build-ssr-http",
-    "build": "bun run build:client && bun run build:ssr",
-    "ssr": "bun public/vite-ssr-http/ssr.js"
+    "dev": "vite",
+    "build": "vite build",
+    "build:ssr": "vite -c vite.config.ssr.mts build",
+    "ssr:dev": "bun app/frontend/ssr/dev.ts"
   },
   "dependencies": {
     "@dr.pogodin/react-helmet": "^3.2.2",
     "@tanstack/react-query": "^5.90.21",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-query": "^3.39.3",
     "react-router": "^7.18.1",
     "styled-components": "^6.4.3",
     "universal-renderer": "file:../../universal-renderer"
   },
   "devDependencies": {
-    "express": "^4.22.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.0",
+    "babel-plugin-styled-components": "^2.4.0",
     "typescript": "^5.9.3",
     "vite": "^6.4.3",
     "vite-plugin-ruby": "^5.1.3"

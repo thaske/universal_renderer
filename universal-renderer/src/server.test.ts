@@ -59,7 +59,9 @@ describe("createRenderServer", () => {
       return { body: "" };
     });
 
-    await Promise.all(["/a", "/b", "/c"].map((path) => post(origin, page(path))));
+    await Promise.all(
+      ["/a", "/b", "/c"].map((path) => post(origin, page(path))),
+    );
 
     for (let i = 0; i < events.length; i += 2) {
       expect(events[i + 1]).toBe(events[i]!.replace("start", "end"));
@@ -96,7 +98,9 @@ describe("createRenderServer", () => {
     const slow = post(origin, page("/slow"));
     await vi.waitFor(() => expect(rendered).toEqual(["/slow"]));
     const abort = new AbortController();
-    const abandoned = post(origin, page("/abandoned"), { signal: abort.signal });
+    const abandoned = post(origin, page("/abandoned"), {
+      signal: abort.signal,
+    });
     await new Promise((done) => setTimeout(done, 30));
     abort.abort();
     await expect(abandoned).rejects.toThrow();
@@ -108,7 +112,7 @@ describe("createRenderServer", () => {
     expect(rendered).toEqual(["/slow", "/next"]);
   });
 
-  it("reports a stuck render through /health", async () => {
+  it("reports a stuck render through /health and refuses pages at once", async () => {
     let started = false;
     const origin = await serve(() => {
       started = true;
@@ -123,6 +127,7 @@ describe("createRenderServer", () => {
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 11_000);
     expect((await fetch(`${origin}/health`)).status).toBe(503);
+    expect((await post(origin, page("/next"))).status).toBe(503);
   });
 
   it("ignores requests a web page could send without a preflight", async () => {

@@ -20,17 +20,9 @@ export type HydrateReactQueryOptions = {
 
 /**
  * Seeds a React Query cache from the props Rails sent, the counterpart to the
- * gem's `add_query_data`. Call it in `setup` before building the tree, then
- * dehydrate so the browser hydrates the same cache the server rendered from:
- *
- * ```ts
- * setup: async (url, props) => {
- *   queryClient.clear();
- *   hydrateReactQuery(props, queryClient);
- *   const app = <App />;
- *   return { app, payload: { queryCache: dehydrate(queryClient) } };
- * }
- * ```
+ * gem's `add_query_data`. Call it before the render on the server, and before
+ * `hydrateRoot` in the browser with the JSON that `ssr_payload` puts in the page,
+ * so both start from the same data.
  *
  * @returns The number of entries seeded, so a caller can assert it got the data
  *   it expected.

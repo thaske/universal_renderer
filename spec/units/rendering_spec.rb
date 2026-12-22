@@ -1,47 +1,23 @@
 # frozen_string_literal: true
 
 require "rails_helper"
-require "rack/test"
 require "socket"
+require "support/ssr_page"
 
-# Runs a real controller and layout against a real HTTP server.
-RSpec.describe "Server rendering" do # rubocop:disable RSpec/DescribeClass
-  include Rack::Test::Methods
+RSpec.describe "Server rendering" do
+  include_context "with an SSR page"
 
-  let(:events) { [] }
   let(:requests) { Queue.new }
+  let(:servers) { [] }
 
-  let(:app) do
-    layout = <<~ERB
-      <head><%= ssr_head %><%= ssr_payload %></head><div id="app"><%= ssr_body %></div><%= ssr? %>
-    ERB
-
-    Class.new(ActionController::Base) do
-      def self.name = "PagesController"
-      define_method(:show) do
-        add_prop(:theme, "dark")
-        add_query_data(["users", 1], { name: "</script><b>" })
-        render_ssr
-        render inline: layout
-      end
-    end.action(:show)
-  end
-
-  around do |example|
-    defaults = [UniversalRenderer.url, UniversalRenderer.timeout, UniversalRenderer.raise_on_failure]
-    ActiveSupport::Notifications.subscribed(->(event) { events << event.payload }, "render.universal_renderer") do
-      example.run
-    end
-  ensure
-    UniversalRenderer.url, UniversalRenderer.timeout, UniversalRenderer.raise_on_failure = defaults
-    @server&.close
-  end
+  after { servers.each(&:close) }
 
   def stub_renderer(status, body)
-    @server = TCPServer.new("127.0.0.1", 0)
-    UniversalRenderer.url = "http://127.0.0.1:#{@server.addr[1]}"
+    server = TCPServer.new("127.0.0.1", 0)
+    servers << server
+    UniversalRenderer.url = "http://127.0.0.1:#{server.addr[1]}"
     Thread.new do
-      client = @server.accept
+      client = server.accept
       length = 0
       while (line = client.gets) && line != "\r\n"
         length = line.split(":", 2).last.to_i if line.downcase.start_with?("content-length")
@@ -110,10 +86,10 @@ RSpec.describe "Server rendering" do # rubocop:disable RSpec/DescribeClass
   end
 
   it "keeps query-string secrets out of the event" do
-    Rails.application.config.filter_parameters += [:token]
     stub_renderer(200, { body: "" }.to_json)
 
-    get "/pages/1?token=secret", {}, "action_dispatch.parameter_filter" => [:token]
+    env "action_dispatch.parameter_filter", [:token]
+    get "/pages/1?token=secret"
 
     expect(events.first[:url]).to eq("/pages/1?token=[FILTERED]")
   end

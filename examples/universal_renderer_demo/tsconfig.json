@@ -23,10 +23,5 @@
     "noImplicitThis": true,
     "strictNullChecks": true
   },
-  "include": [
-    "app/frontend",
-    "jest.setup.ts",
-    "vite.config.ts",
-    "jest.config.ts"
-  ]
+  "include": ["app/frontend", "vite.config.ts", "vite.config.ssr.mts"]
 }

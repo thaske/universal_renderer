@@ -64,7 +64,6 @@
     "vitest": "^3.2.7"
   },
   "keywords": [
-    "express",
     "react",
     "server-side-rendering",
     "ssr",

@@ -13,7 +13,9 @@ export async function startDevServer(entry: string): Promise<Server> {
   process.env.VITE_RUBY_ROOT ||= process.cwd();
   const vite = await createServer({
     appType: "custom",
-    server: { middlewareMode: true },
+    // No browser connects to this Vite. Its websocket would take the port that
+    // the client dev server needs.
+    server: { middlewareMode: true, ws: false },
   });
 
   return startServer(async (url, props) => {

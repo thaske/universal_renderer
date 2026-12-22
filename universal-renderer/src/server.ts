@@ -35,6 +35,10 @@ export function createRenderServer(render: Render): Server {
     return result;
   };
 
+  const isStuck = () =>
+    renderStartedAt !== undefined &&
+    Date.now() - renderStartedAt > STUCK_AFTER_MS;
+
   return createServer(async (req, res) => {
     const reply = (status: number, body: object) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -42,15 +46,17 @@ export function createRenderServer(render: Render): Server {
     };
 
     if (req.method === "GET" && req.url === "/health") {
-      const stuck =
-        renderStartedAt !== undefined &&
-        Date.now() - renderStartedAt > STUCK_AFTER_MS;
-      return reply(stuck ? 503 : 200, { status: stuck ? "STUCK" : "OK" });
+      return isStuck()
+        ? reply(503, { status: "STUCK" })
+        : reply(200, { status: "OK" });
     }
 
     if (req.method !== "POST" || !isJson(req)) {
       return reply(404, { error: "Not found" });
     }
+
+    // Queued behind it, this page would wait for Rails to time out.
+    if (isStuck()) return reply(503, { error: "An earlier render is stuck" });
 
     let railsGaveUp = false;
     res.once("close", () => (railsGaveUp = true));

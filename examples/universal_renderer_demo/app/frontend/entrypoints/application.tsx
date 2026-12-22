@@ -1,40 +1,28 @@
 import { HelmetProvider } from "@dr.pogodin/react-helmet";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, hydrateRoot } from "react-dom/client";
-import { Hydrate, QueryClient, QueryClientProvider } from "react-query";
 import { BrowserRouter } from "react-router";
+import { hydrateReactQuery } from "universal-renderer/react-query";
 
 import App from "@/App";
 
-const rootElement = document.getElementById("root")!;
-
+const root = document.getElementById("root")!;
+const payload = document.getElementById("ssr-payload");
 const queryClient = new QueryClient();
-queryClient.setDefaultOptions({
-  queries: {
-    staleTime: Infinity,
-  },
-});
-
-const stateEl = document.getElementById("state");
-const state = JSON.parse(stateEl?.textContent ?? "{}");
-stateEl?.remove();
-const propsEl = document.getElementById("ssr-props");
-const props = JSON.parse(propsEl?.textContent ?? "{}");
 
 const app = (
   <HelmetProvider>
     <QueryClientProvider client={queryClient}>
-      <Hydrate state={state}>
-        <BrowserRouter>
-          <App {...props} />
-        </BrowserRouter>
-      </Hydrate>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
     </QueryClientProvider>
   </HelmetProvider>
 );
 
-const hydrated = !!rootElement.children.length;
-if (hydrated) {
-  hydrateRoot(rootElement, app);
+if (payload) {
+  hydrateReactQuery(JSON.parse(payload.textContent!), queryClient);
+  hydrateRoot(root, app);
 } else {
-  createRoot(rootElement).render(app);
+  createRoot(root).render(app);
 }
