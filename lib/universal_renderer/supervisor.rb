@@ -48,9 +48,9 @@ module UniversalRenderer
     # @param health_interval [Numeric, nil] Seconds between health checks; `nil` turns them off.
     # @param health_failures [Integer] Failed checks in a row before a restart.
     # @param stop_timeout [Numeric] Seconds to wait after `TERM` before `KILL`.
-    def initialize(
+    def initialize( # rubocop:disable Metrics/ParameterLists -- the timings exist for tests
       command:,
-      port:, # rubocop:disable Metrics/ParameterLists -- the timings exist for tests
+      port:,
       env: {},
       inherit_env: [],
       health_interval: 10,

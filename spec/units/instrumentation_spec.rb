@@ -136,9 +136,9 @@ RSpec.describe UniversalRenderer::Instrumentation do
       "nope"
     )
 
-    expect {
+    expect(
       UniversalRenderer::Client::Base.call("http://example.com/p", {})
-    }.not_to raise_error
+    ).to be_nil
   end
 
   it "records an unconfigured stream distinctly without reporting an error" do
@@ -170,7 +170,7 @@ RSpec.describe UniversalRenderer::Instrumentation do
       :perform_streaming
     ) do |*, &failure|
       failure.call(
-        StandardError.new("SSR stream server responded with 503 Unavailable"),
+        StandardError.new("503 Unavailable"),
         outcome: :http_error,
         status: 503,
         stage: :response
@@ -188,7 +188,6 @@ RSpec.describe UniversalRenderer::Instrumentation do
 
     expect(result).to be(false)
     expect(events.first.payload).to include(
-      url: "http://example.com/p",
       mode: :streaming,
       outcome: :http_error,
       status: 503

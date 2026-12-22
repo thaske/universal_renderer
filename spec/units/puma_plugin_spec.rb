@@ -32,9 +32,9 @@ RSpec.describe "Puma plugin :universal_renderer" do
     end
 
     it "rejects unknown options, so a typo does not silently fall back to a default" do
-      expect {
+      expect do
         described_class.resolve({ bundel: "x" }, env: {})
-      }.to raise_error(ArgumentError, /bundel/)
+      end.to raise_error(ArgumentError, /bundel/)
     end
   end
 
