@@ -18,9 +18,15 @@ export async function startDevServer(entry: string): Promise<Server> {
     server: { middlewareMode: true, ws: false },
   });
 
+  const loadEntry = () => vite.ssrLoadModule(resolve(entry));
+
+  // The first load compiles the whole app, which takes longer than a render may.
+  // If it fails, the first render loads the entry again and reports the error.
+  await loadEntry().catch(() => {});
+
   return startServer(async (url, props) => {
     try {
-      const module = await vite.ssrLoadModule(resolve(entry));
+      const module = await loadEntry();
       return await (module.default as Render)(url, props);
     } catch (error) {
       if (error instanceof Error) vite.ssrFixStacktrace(error);
