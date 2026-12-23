@@ -1,491 +1,251 @@
 # UniversalRenderer
 
-[![CI](https://img.shields.io/github/actions/workflow/status/thaske/universal_renderer/ci.yml)](https://github.com/thaske/universal_renderer/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/thaske/universal_renderer/ci.yml)](https://github.com/thaske/universal_renderer/actions/workflows/ci.yml) [![Gem Version](https://img.shields.io/gem/v/universal_renderer)](https://rubygems.org/gems/universal_renderer) [![NPM Version](https://img.shields.io/npm/v/universal-renderer)](https://www.npmjs.com/package/universal-renderer)
 
-[![Gem Version](https://img.shields.io/gem/v/universal_renderer)](https://rubygems.org/gems/universal_renderer) [![NPM Version](https://img.shields.io/npm/v/universal-renderer)](https://www.npmjs.com/package/universal-renderer)
+Server-side rendering for Rails apps with a React front end.
 
-Server-Side Rendering for Rails apps with a React front end.
+A controller sends the page's URL and data to a small Bun or Node process, which
+runs your React app and returns HTML for your Rails layout. When that fails for
+any reason, the page renders in the browser as it did before.
 
-## Overview
+It has two halves, the `universal_renderer` gem and the `universal-renderer` npm
+package. Keep both on the same version.
 
-UniversalRenderer runs your React app in a small Node/Bun service and splices the
-result into your Rails layout. It is two halves of one contract: the
-`universal_renderer` gem talks to the `universal-renderer` NPM package.
+[Upgrading from 0.9](#upgrading-from-09) · [Demo app](examples/universal_renderer_demo)
 
-The design assumption is retrofitting: you have a working client-rendered app,
-you want the first paint to be server-rendered, and you cannot afford for SSR to
-become a source of outages. So every failure path — service down, timeout, 500,
-not configured — falls back to client-side rendering silently, and the
-instrumentation exists so "silently" does not mean "invisibly".
-
-### Version compatibility
-
-The two packages share a wire format, so upgrade them together.
-
-| Gem     | NPM package | Notes                                                                 |
-| ------- | ----------- | --------------------------------------------------------------------- |
-| `0.8.x` | `0.8.x`     | Puma plugin replaces `bin/web`; self-contained, production SSR builds |
-| `0.7.x` | `0.7.x`     | `payload`, conditional `enable_ssr`, `concurrency`, `prepare`         |
-| `0.5.x` | `0.6.x`     |                                                                       |
-
-## Installation
-
-```ruby
-# Gemfile
-gem "universal_renderer"
-```
+## Install
 
 ```bash
-bundle install
-bun add universal-renderer          # or npm / yarn
+bundle add universal_renderer
+bun add universal-renderer # or npm / yarn
 bin/rails generate universal_renderer:install
 ```
 
-The generator writes the initializer, the two renderer entry points, the SSR Vite
-build, and the `assets:precompile` hook, and adds `plugin :universal_renderer` to
-`config/puma.rb` to run the renderer in production. Pass
-`--frontend-dir=app/client` if your JavaScript is not in `app/frontend`.
+The generator writes the files below, and adds the Puma plugin that runs the
+renderer in production. Pass `--frontend-dir=app/client` if your JavaScript is
+not in `app/frontend`.
 
-## Rendering from a controller
+Then add the renderer to `Procfile.dev`, a build script to `package.json`, and
+`/ssr-build` to `.gitignore`:
 
-There are two ways in, and they are equally supported.
-
-**Declarative**, when the whole action is server-rendered:
-
-```ruby
-class ArticlesController < ApplicationController
-  enable_ssr only: :show, unless: -> { current_user.present? }
-
-  def show
-    @article = Article.find(params[:id])
-    add_query_data(["articles", @article.slug], article_json)
-    render "common/js_only"
-  end
-end
+```procfile
+ssr: bun app/frontend/ssr/dev.ts
 ```
 
-`enable_ssr` takes `only:`, `except:`, `if:`, and `unless:` (Symbol or Proc,
-evaluated against the controller), plus `streaming: true`.
+```json
+"build:ssr": "vite -c vite.config.ssr.mts build"
+```
 
-**Imperative**, when the decision or the data depends on request state:
+## Render a page
+
+### 1. The controller
 
 ```ruby
 def show
-  @article = Article.find(params[:id])
-  return render("common/js_only") unless public_view?
+  article = Article.published.find(params[:id])
 
-  add_query_data(["articles", @article.slug], article_json)
-  add_prop(:feature_flags, enabled_flags)
-  render_ssr
-
-  render "common/js_only"
+  add_query_data(["articles", article.id], article.as_json)
+  render_ssr unless current_user
 end
 ```
 
-`render_ssr` fetches once, memoizes, and returns the payload — or `nil`, which is
-your signal to let the client-rendered path stand. It works whether or not the
-controller called `enable_ssr`.
+- `add_query_data(query_key, data)` seeds a React Query entry, for the server
+  render and for the browser. Visitors can read it in the page source.
+- `add_prop(key, value)` sends anything else the render needs. It stays on the
+  server.
+- `render_ssr` renders the page. Skip the call to render in the browser.
 
-### Props
-
-| Method                      | Effect                                                       |
-| --------------------------- | ------------------------------------------------------------ |
-| `add_prop(key, value)`      | Sets one prop. Also takes a hash.                            |
-| `push_prop(key, value)`     | Appends to an array prop.                                    |
-| `add_query_data(key, data)` | Adds a React Query cache entry under the `react_query` prop. |
-| `ssr_props`                 | The accumulated hash, if you need to inspect or merge it.    |
-
-## Rendering in the layout
+### 2. The layout
 
 ```erb
 <head>
   <%= ssr_head %>
   <%= ssr_payload %>
+  <%= vite_typescript_tag "application.tsx" %>
 </head>
-<body class="app" <%= ssr_body_attributes %>>
+<body>
   <div id="root"><%= ssr_body %></div>
-
-  <%# Server-rendered pages hydrate; everything else boots a client render. %>
-  <%= vite_typescript_tag ssr? ? "hydrate.tsx" : "application.tsx" %>
 </body>
 ```
 
-Every helper is a no-op when there is nothing to emit, so the layout needs no
-conditionals. `ssr?` is there for the decisions that are not about emitting HTML —
-picking an entry point, skipping a preload — and it never requires reading an
-instance variable. It is true for streamed pages too, which are server-rendered
-even though the payload arrives after the layout.
+The helpers emit nothing on a page that renders in the browser. `ssr?` tells you
+which kind of page it is.
 
-`ssr_payload` emits whatever your `render` callback returned as `payload`, as an
-inert `<script type="application/json">`, escaped. That is the channel for
-hydration state, because the interesting state is only known after the render: a
-dehydrated query cache, the class names a CSS-in-JS library already wrote into
-`head`. Do not hand-roll a script tag inside `head`.
+### 3. The render function
+
+`app/frontend/ssr/render.tsx` takes the URL and props and returns HTML:
+
+```tsx
+import { renderToString } from "react-dom/server";
+import { StaticRouter } from "react-router";
+import type { Render } from "universal-renderer";
+import { hydrateReactQuery } from "universal-renderer/react-query";
+
+import { App, queryClient } from "@/App";
+
+const render: Render = async (url, props) => {
+  const { pathname, search } = new URL(url);
+
+  try {
+    hydrateReactQuery(props, queryClient);
+    return {
+      body: renderToString(
+        <StaticRouter location={pathname + search}>
+          <App />
+        </StaticRouter>,
+      ),
+    };
+  } finally {
+    queryClient.clear();
+  }
+};
+
+export default render;
+```
+
+Return `head` as well for styles, a title or meta tags.
+
+**Renders run one at a time**, so a render may set module state such as a store
+or a query client. Reset it in `finally`, because the next render is another
+visitor's.
+
+### 4. The browser
+
+```tsx
+const root = document.getElementById("root")!;
+const payload = document.getElementById("ssr-payload");
+
+if (payload) {
+  hydrateReactQuery(JSON.parse(payload.textContent!), queryClient);
+  hydrateRoot(root, <Root />);
+} else {
+  createRoot(root).render(<Root />);
+}
+```
+
+## Escape HTML inside the render
+
+`ssr_head` and `ssr_body` emit the renderer's HTML as is. React escapes text, but
+two things pass through it unchanged:
+
+- `dangerouslySetInnerHTML`. Sanitize that HTML before it reaches React.
+- `href` and `src` values. React keeps a `javascript:` URL, so check that links
+  from users start with `http://` or `https://`.
+
+Both also apply to pages that render in the browser.
 
 ## Configuration
 
 ```ruby
-UniversalRenderer.configure do |c|
-  c.url = ENV.fetch("UNIVERSAL_RENDERER_URL", "http://localhost:3001")
-  c.timeout = 3
-  c.stream_path = "/stream" # must match the Node side's `paths`
-  c.http.pool_size = 5
-end
+# config/initializers/universal_renderer.rb
+UniversalRenderer.url = ENV.fetch("SSR_URL", "http://127.0.0.1:3001")
+UniversalRenderer.timeout = 3 # seconds before the page falls back
+UniversalRenderer.raise_on_failure = Rails.env.development?
 ```
 
-The gem never reads ENV itself; bind whatever keys you like in the initializer.
-The suggested prefix is `UNIVERSAL_RENDERER_*`.
+`raise_on_failure` shows a failed render as an error page with the renderer's
+message, instead of a fallback that looks normal.
 
-| Option              | Default        | Notes                                                    |
-| ------------------- | -------------- | -------------------------------------------------------- |
-| `url`               | `nil`          | Blank disables SSR entirely.                             |
-| `timeout`           | `3`            | Open and read timeout, seconds.                          |
-| `render_path`       | `nil`          | `nil` uses the path already in `url`.                    |
-| `stream_path`       | `"/stream"`    | Must match the Node side.                                |
-| `sanitize`          | `true`         | See below.                                               |
-| `scrubber`          | `Scrubber.new` | Any `Loofah::Scrubber`.                                  |
-| `auto_include`      | `true`         | `false` to include `Renderable` per controller instead.  |
-| `on_error`          | `nil`          | `->(error, context) { ... }`                             |
-| `filter_parameters` | `nil`          | `nil` uses `Rails.application.config.filter_parameters`. |
+### Monitor failed renders
 
-### Sanitization
-
-`ssr_head` and `ssr_body` run the render through Loofah by default.
-
-Be clear about what that buys you. The bundled scrubber is a **blocklist**, and
-a blocklist over the whole HTML grammar cannot be a boundary against
-attacker-controlled markup: the sanitizer and the browser have to agree on how
-the document parses, and elements that switch parsing context are how they stop
-agreeing. The scrubber removes the ones that are known to do this (`noscript`,
-the MathML integration points) and pins them with tests, but treat it as defense
-in depth over HTML your own renderer produced — **escape untrusted data inside
-the render**, which React already does unless you reach for
-`dangerouslySetInnerHTML`.
-
-It also parses and rewrites the whole document on the Rails side of every
-request, which eats into the latency SSR is meant to buy. `c.sanitize = false`
-is a reasonable trade once you are confident about what the renderer emits. It
-defaults to on because the cost is bounded and the mistake it catches is not.
-
-### Observability
-
-Every failed render is a silent fallback, so without a signal you cannot tell a
-healthy renderer from one that has been down for a week:
+A fallback looks normal in a browser, but a crawler may see an empty page. Alert
+on this event:
 
 ```ruby
 ActiveSupport::Notifications.subscribe("render.universal_renderer") do |event|
   StatsD.timing(
-    "ssr.duration",
+    "ssr",
     event.duration,
-    tags: ["outcome:#{event.payload[:outcome]}"]
+    tags: event.payload.slice(:action, :outcome),
   )
-end
-
-c.on_error = ->(error, context) do
-  Sentry.capture_exception(error, extra: context)
+  Sentry.capture_exception(event.payload[:error]) if event.payload[:error]
 end
 ```
 
-`outcome` is one of `:ok`, `:not_configured`, `:http_error`, `:timeout`, `:error`.
-The notification fires even when no renderer URL is configured; `on_error` is
-reserved for failures after a configured render is attempted.
+| Key        | Value                                                                               |
+| ---------- | ----------------------------------------------------------------------------------- |
+| `:action`  | Such as `"articles#show"`                                                           |
+| `:url`     | The path and query, filtered by `config.filter_parameters`                          |
+| `:outcome` | `:ok`, `:timeout`, `:http_error` (the render threw or is stuck) or `:error` (other) |
+| `:error`   | The `UniversalRenderer::RenderError`, when the render failed                        |
 
-The page URL in log lines, the notification's `:url` and the `on_error` context
-has its query string run through `filter_parameters`, so `?invite_token=abc`
-reports as `?invite_token=[FILTERED]` under Rails' default `:token` filter. The
-renderer still receives the real URL. A secret in a path segment is not caught.
+### Find data you forgot to seed
+
+A query without seeded data renders its loading state, which is what crawlers
+see. List those queries after the render:
+
+```ts
+import { queriesWithoutData } from "universal-renderer/react-query";
+
+const missing = queriesWithoutData(queryClient);
+if (missing.length) console.warn("Rendered without data:", url, missing);
+```
 
 ## The renderer
 
-### The render config
-
-One module holds the whole render (`app/frontend/ssr/config.ts` by convention).
-Both entry points load it.
-
-```tsx
-import { dehydrate } from "@tanstack/react-query";
-import { renderToString } from "react-dom/server";
-import { StaticRouter } from "react-router";
-import { ServerStyleSheet } from "styled-components";
-import type { SsrConfig } from "universal-renderer";
-import { hydrateReactQuery } from "universal-renderer/react-query";
-
-import { setBrowserLocation } from "./globals";
-import App from "@/App";
-import { preloadRoute, queryClient } from "@/App";
-
-export default {
-  setup: async (url, props) => {
-    const { pathname, search } = new URL(url);
-    setBrowserLocation(url);
-
-    queryClient.clear();
-    hydrateReactQuery(props, queryClient);
-    await preloadRoute(pathname);
-
-    const sheet = new ServerStyleSheet();
-    const app = sheet.collectStyles(
-      <StaticRouter location={`${pathname}${search}`}>
-        <App />
-      </StaticRouter>,
-    );
-
-    return { app, sheet, props, state: dehydrate(queryClient) };
-  },
-
-  prepare: (context) => {
-    context.previousFlags = { ...FEATURE_FLAGS };
-    Object.assign(FEATURE_FLAGS, context.props.feature_flags);
-  },
-
-  render: ({ app, sheet, state }) => ({
-    body: renderToString(app),
-    head: sheet.getStyleTags(),
-    payload: { state },
-  }),
-
-  cleanup: ({ sheet, previousFlags }) => {
-    Object.assign(FEATURE_FLAGS, previousFlags);
-    sheet.seal();
-    queryClient.clear();
-  },
-} satisfies SsrConfig<any>;
-```
-
-The four hooks are not arbitrary:
-
-- **`setup`** is async and must not touch module-level state. It awaits things —
-  a lazy route chunk, a fetch — and a mutation made before an await point stays
-  visible for as long as the await lasts.
-- **`prepare`** is sync and runs immediately before the render, with no await in
-  between. This is where shared singletons get mutated.
-- **`render`** produces the HTML and the hydration payload.
-- **`cleanup`** always runs, and runs before the next render starts. Undo
-  `prepare` here.
-
-### Concurrency
-
-Renders are **serialized by default**. An app retrofitted with SSR keeps
-request-scoped state in module-level singletons — a store, a query client, a
-mutable feature-flag object, a CSS-in-JS registry — and two renders interleaving
-through those is not a slow page, it is one visitor's data in another visitor's
-HTML. Scale out with more renderer processes; the Puma plugin starts one per
-web server, so SSR capacity tracks your web dyno count.
-
-Raise `concurrency` (or pass `"unbounded"`) only once you have verified the render
-touches no shared mutable state.
-
-The renderer admits at most ten waiting requests per concurrency slot by
-default. It returns `503` when that queue is full and removes requests that
-disconnect while waiting, so a Rails timeout cannot leave stale renders ahead
-of live traffic. Configure `queueLimit` only if the default does not fit your
-traffic and render latency.
-
-### Render timeout and health
-
-Serializing renders has a cost worth naming: a slot is never taken back from a
-running render — it is still touching module state, and handing that slot on is
-the interleaving `concurrency` exists to prevent — so **one render that never
-settles ends the renderer**. At `concurrency: 1` the queue fills, everything
-after it gets `503`, and Rails falls back to client rendering indefinitely.
-
-Two separate settings bound it, because "over budget" and "never finishing" are
-different questions:
-
-- `renderTimeout` (default `2500`ms, `false` to disable) answers the caller with
-  `504` instead of hanging. For a streaming render it caps time to first byte,
-  not the whole response.
-- `stallAfterMs` (default `30000`ms, `false` to disable) is how long one render
-  may hold its slot before `GET /health` returns `503` with
-  `{ status: "STALLED", renders: {...} }`.
-
-Do not collapse these into one value. A streaming response holds its slot until
-its last chunk, so a stall threshold near `renderTimeout` reports perfectly
-healthy streams as stalled and invites a supervisor to restart the renderer
-mid-response. Raise `stallAfterMs` above your slowest legitimate stream; the 30s
-default is also roughly where Heroku's router and most ALB defaults have already
-abandoned the request.
-
-Nothing inside the process can clear a stuck render, so the health signal is the
-point: the Puma plugin polls it and restarts the renderer without touching the
-app server.
-
-Development sets both to `false` — a breakpoint in the render outlasts any
-production budget, and a `504` or a restart there is noise.
-
-**Keep `c.timeout` above `renderTimeout`.** The defaults are 3s and 2.5s, so
-the renderer gives up before Rails falls back. Disconnected requests are dropped
-from the queue, but a render already running cannot be taken back; preserve that
-ordering when tuning either timeout.
-
-### Entry points
-
-Production runs the prebuilt bundle:
-
-```ts
-// app/frontend/ssr/server.ts
-import "./globals";
-
-const { default: config } = await import("./config");
-const { startServer } = await import("universal-renderer");
-
-await startServer(config);
-```
-
-Development loads the config through Vite, so the app graph gets the same
-transforms the client dev server gives it and edits need no rebuild:
-
-```ts
-// app/frontend/ssr/dev.ts
-import "./globals";
-
-const { startDevServer } = await import("universal-renderer/dev");
-
-await startDevServer({ entry: "app/frontend/ssr/config.ts" });
-```
-
-These must not be the same file. A Vite dev server transforming modules per render
-is the single largest cost in the SSR path.
-
-Note the **dynamic** imports. The app graph touches browser globals while its
-modules evaluate, and static imports are all evaluated before the entry body runs,
-so `./globals` would land too late.
-
 ### Browser globals
 
-`renderToString` does not run effects, so `useEffect` is safe. It does still
-evaluate every module in the graph and every render body, and a client-first app
-reaches for `window`, `document`, `localStorage`, or `navigator` in both — a
-singleton assigning `window.myThing` at module scope, a component reading
-`window.innerWidth` while rendering. None of that survives under Node, and none
-of it is React's problem to solve.
+React does not run effects on the server, but it does run your modules and
+component bodies. Code there that reads `window` or `localStorage` fails.
 
-The package does not ship a shim for this, deliberately. Which globals a graph
-touches is a property of that graph, not of SSR, so a library version would be
-guesses: too small to boot your app and too large to reason about. The generator
-scaffolds `app/frontend/ssr/globals.ts` in your app instead, as a starting point
-you own, edit, and delete if it turns out you need none of it. It carries the
-reasoning, including the two things that bite:
+Fix that code where you can. For the rest, the generator writes
+`ssr/globals.ts`, a set of stubs that you own. Delete it if you need none.
+`server.ts` and `dev.ts` import the app after the stubs, because static imports
+run first.
 
-- Defining `window` makes `typeof window === "undefined"` false process-wide.
-  That check is how libraries detect a server, so they all take the browser
-  path. Prefer fixing the module that reaches for the DOM.
-- Some libraries decide once, at module-evaluation time, whether they are in a
-  browser (`typeof window !== "undefined" ? null : {...}`). Imported after your
-  globals, such a library loses its server API for good.
+Defining `window` makes `typeof window === "undefined"` false for every library.
+One that checks it at import time loses its server API, so import it before the
+stubs.
 
-### The SSR build
+### Styled components
 
-```ts
-// vite.config.ssr.mts
-import react from "@vitejs/plugin-react";
-import { defineSsrConfig } from "universal-renderer/vite";
+Use `babel-plugin-styled-components` in both Vite configs. Without it, class
+names depend on the order modules load, and pages fail to hydrate cleanly after
+an edit in development.
 
-export default defineSsrConfig({
-  entry: "app/frontend/ssr/server.ts",
-  plugins: [react()],
-});
-```
+### The production build
 
-`defineSsrConfig` exists because a Rails SSR build has six settings that are each
-wrong by default and each fail _silently_ — you get a bundle, it just renders the
-wrong thing. Note in particular what is **absent**: `vite-plugin-rails`, which is
-built for the client manifest pipeline and overrides entrypoints and outDir. List
-only the plugins the render itself needs; your client build keeps using
-`vite.config.mts` unchanged. See the function's docs for the others.
+`vite.config.ssr.mts` builds `ssr-build/server.mjs`, and `assets:precompile` runs
+that build. The bundle contains its dependencies, so it runs without
+`node_modules`. Keep packages that cannot be bundled, such as native modules, out
+with `ssr: { external: ["react-pdf"] }`.
 
-The bundle lands at `ssr-build/server.mjs`, deliberately outside `public/` — it is
-server code and must not be web-servable. It is self-contained: dependencies are
-bundled (`ssr.noExternal: true`), so it runs from a slug whose `node_modules` was
-pruned after the build, and `process.env.NODE_ENV` is replaced at build time, as
-Vite does for client builds (the `NODE_ENV` the build runs with, or
-`"production"`), so React does not run its development build on a host that never
-sets `NODE_ENV`. If the renderer does start on a development build, `startServer`
-logs a warning saying so.
-Keep client-only packages that cannot be bundled, such as anything with a native
-module, out with `ssr.external`:
+`defineSsrConfig` sets six options that are wrong by default for Rails. Its doc
+comment explains them. List only the plugins the render needs, and leave out
+`vite-plugin-rails`.
 
-```ts
-export default defineSsrConfig({
-  entry: "app/frontend/ssr/server.ts",
-  plugins: [react()],
-  // Lazy, client-only, and its `canvas` dependency is native.
-  ssr: { external: ["react-pdf", "pdfjs-dist"] },
-});
-```
-
-### Running it
-
-```procfile
-# Procfile.dev
-web: bin/rails s
-vite: bin/vite dev
-ssr: bun app/frontend/ssr/dev.ts
-```
-
-In production the renderer runs beside your app server on the same host rather
-than as a separate process type, because PaaS process types get no routable
-address for each other. If the renderer dies, requests fall back to client
-rendering; that is a degraded page, not an outage, so it must not take the app
-server down. Something still has to bring the renderer back.
-
-#### With Puma
+### Running it with Puma
 
 ```ruby
 # config/puma.rb
 if ENV.fetch("RAILS_ENV", "development") == "production"
   plugin :universal_renderer
-  universal_renderer port: 3001 # optional, after the plugin line
+  universal_renderer inherit_env: %w[SENTRY_DSN] # optional
 end
 ```
 
-Your Procfile stays `web: bundle exec puma -C config/puma.rb`. Keep the plugin to
-production: in development, `Procfile.dev` runs the development renderer on the
-same port.
+Puma starts one renderer per server, not per worker. It restarts the renderer
+when it exits, and when `/health` fails three checks in a row, 10 seconds apart.
+Once a render has run for more than 10 seconds, `/health` and new renders answer
+503, so pages fall back without waiting. The renderer stops with Puma, and a
+phased restart picks up a new bundle.
 
-Puma runs plugins in its master process, so a clustered Puma gets one renderer
-per server, not one per worker. The plugin:
+The renderer runs every front-end dependency in your bundle, so it does not get
+the app's environment variables. It gets `PATH`, `HOME`, `USER`, `LANG`,
+`LC_ALL`, `TZ`, `TMPDIR`, `NODE_ENV`, `NODE_OPTIONS` and `SSR_PORT`. Name any
+others in `inherit_env`.
 
-- starts the renderer in its own process group, so a wrapper script cannot leave
-  a child holding the port;
-- restarts it when it exits, waiting 1, 2, 4, up to 30 seconds while it keeps
-  dying at boot, and 1 second again once it has run for a minute;
-- restarts it when `/health` fails three checks in a row, 10 seconds apart (a
-  stalled render, a blocked event loop);
-- stops it with Puma, and replaces it on a hot (`USR2`) or phased (`USR1`)
-  restart, so a phased restart also picks up a new bundle;
-- skips it, with a log line, when the bundle has not been built;
-- starts it with an allowlisted environment, not Puma's.
+| Option        | Variable      | Default                |
+| ------------- | ------------- | ---------------------- |
+| `runtime`     | `SSR_RUNTIME` | `bun`                  |
+| `bundle`      | `SSR_BUNDLE`  | `ssr-build/server.mjs` |
+| `port`        | `SSR_PORT`    | `3001`                 |
+| `inherit_env` | (none)        | `[]`                   |
 
-The renderer runs every frontend dependency you bundled into it, so it does not
-inherit the app's secrets. It gets `SSR_PORT` and `PATH`, `HOME`, `USER`, `LANG`,
-`LC_ALL`, `TZ`, `TMPDIR`, `NODE_ENV`, `NODE_OPTIONS` and `SSR_VERBOSE_ERRORS`
-when set. Name anything else it reads at runtime with `inherit_env`:
-
-```ruby
-universal_renderer inherit_env: %w[SENTRY_DSN]
-```
-
-Each start, exit and restart is logged with a `[universal_renderer]` prefix. Each
-option falls back to an environment variable, then to the default:
-
-| Option        | Variable      | Default                | Purpose                                |
-| ------------- | ------------- | ---------------------- | -------------------------------------- |
-| `runtime`     | `SSR_RUNTIME` | `bun`                  | Set to `node` if not Bun.              |
-| `bundle`      | `SSR_BUNDLE`  | `ssr-build/server.mjs` | Built renderer entry.                  |
-| `port`        | `SSR_PORT`    | `3001`                 | Passed to the renderer as `SSR_PORT`.  |
-| `inherit_env` | (none)        | `[]`                   | Extra variables the renderer inherits. |
-
-#### Other app servers
-
-Run `bun ssr-build/server.mjs` beside the app server under your own process
-supervisor, and restart it when it exits or `GET /health` stops returning `200`.
+With another app server, run `bun ssr-build/server.mjs` beside it, and restart it
+when it exits or `GET /health` stops answering 200.
 
 ### Sorbet
-
-The engine includes `Renderable` into `ActionController::Base` through
-`ActiveSupport.on_load`, which happens at runtime and so is invisible to Sorbet.
-Add a shim, or every `render_ssr` / `add_prop` call is an undefined-method error:
 
 ```ruby
 # sorbet/rbi/shims/universal_renderer.rbi
@@ -496,29 +256,82 @@ class ActionController::Base
 end
 ```
 
-## Streaming
+## Upgrading from 0.9
 
-Streaming is opt-in per controller:
+Upgrade the gem and the npm package in the same deploy.
 
-```ruby
-enable_ssr streaming: true
+**Before you start**, check whether you need something 1.0 removes:
+
+- **The sanitizer.** If you relied on it, read
+  [Escape HTML inside the render](#escape-html-inside-the-render) first. If you
+  set `config.sanitize = false`, nothing changes.
+- **Streaming.** Pages render in one piece.
+- **Parallel renders.** `concurrency` is gone and renders always run one at a
+  time. To scale, add servers.
+- **CommonJS.** The npm package is ESM only.
+
+**Ruby**
+
+| 0.9                                         | 1.0                                                               |
+| ------------------------------------------- | ----------------------------------------------------------------- |
+| `UniversalRenderer.configure { \|c\| ... }` | `UniversalRenderer.url =`, `.timeout =`                           |
+| `url = nil` to turn SSR off                 | Do not call `render_ssr`                                          |
+| `enable_ssr only: :show`                    | Call `render_ssr` in the action                                   |
+| `add_prop(a: 1, b: 2)`                      | One `add_prop` call per prop                                      |
+| `push_prop(:items, item)`                   | `add_prop(:items, items)`                                         |
+| `config.on_error`                           | `event.payload[:error]` in the notification                       |
+| Outcome `:not_configured`                   | Removed                                                           |
+| `:url` in the notification was a full URL   | It is the path and query                                          |
+| `:mode` and `:status` in the notification   | Removed                                                           |
+| `config.filter_parameters`                  | `Rails.application.config.filter_parameters`                      |
+| `config.render_path`, `.http`, `.scrubber`  | Removed                                                           |
+| `ssr_body_attributes`                       | Set the attributes in the layout                                  |
+| `UniversalRenderer::Client::Base.call`      | `UniversalRenderer::Client.render`, which raises instead of `nil` |
+
+**JavaScript**
+
+Move the four hooks into one function. `setup` and `prepare` go before the
+render, and `cleanup` goes in `finally`:
+
+```text
+// 0.9: ssr/config.tsx              // 1.0: ssr/render.tsx
+export default {                    const render: Render = async (url, props) => {
+  setup: async (url, props) => A,     A;
+  prepare: (context) => B,            B;
+                                      try {
+  render: (context) => C,               return C;
+  cleanup: (context) => D,            } finally {
+};                                      D;
+                                      }
+                                    };
 ```
 
-The layout emits `<!-- SSR_HEAD -->` / `<!-- SSR_BODY -->` markers (`ssr_head`
-and `ssr_body` do this for you), Rails posts the rendered layout to the SSR
-service as `template`, and the service streams the substituted document back.
-Provide `streamCallbacks` in the render config to enable the endpoint. A failed
-stream falls back to a normal blocking render.
+| 0.9                         | 1.0                                                |
+| --------------------------- | -------------------------------------------------- |
+| `startServer(config)`       | `startServer(render)`                              |
+| `startDevServer({ entry })` | `startDevServer(entry)`                            |
+| `createServer(config)`      | `createRenderServer(render)`, a `node:http` server |
+| `payload` from `render`     | Removed. `ssr_payload` emits the seeded query data |
+| `port` and `paths` options  | `SSR_PORT`. The path is always `/`                 |
+| `renderTimeout`             | Removed. Rails stops waiting after its own timeout |
+
+In the browser, the payload was whatever your render returned. It is now
+`{ react_query: [...] }`. Pass it to `hydrateReactQuery` instead of `hydrate`.
+
+The Puma plugin and `defineSsrConfig` did not change, except that the renderer no
+longer reads `SSR_VERBOSE_ERRORS`. It always sends Rails the error message, and
+logs the stack.
 
 ## Development
 
 ```bash
 bundle install && bun install
-
-bundle exec rspec          # gem
-bundle exec rubocop
-cd universal-renderer && bun run test && bunx tsc --noEmit
+cd universal-renderer && bun run build && bun run test && bunx tsc --noEmit
+cd .. && bundle exec rspec && bundle exec rubocop
 ```
+
+The specs in `spec/integration` run Rails against the built npm package, on both
+Bun and Node.
 
 ## License
 

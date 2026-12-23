@@ -1,15 +1,13 @@
 # frozen_string_literal: true
 
-UniversalRenderer.configure do |c|
-  c.url = ENV.fetch("UNIVERSAL_RENDERER_URL", "http://localhost:3001")
+UniversalRenderer.url = ENV.fetch("SSR_URL", "http://127.0.0.1:3001")
 
-  # Keep this above the renderer's 2.5-second default.
-  c.timeout = 3
+# Shows a failed render as an error page. Turn it on in test too if your tests
+# start the renderer.
+UniversalRenderer.raise_on_failure = Rails.env.development?
 
-  c.http.pool_size = 5
-
-  # c.sanitize = false
-  # c.scrubber = MyScrubber.new
-  # c.auto_include = false
-  # c.on_error = ->(error, context) { Sentry.capture_exception(error, extra: context) }
+# A failed render falls back to client rendering, which looks normal in a
+# browser. Alert on this event, or an outage goes unnoticed.
+ActiveSupport::Notifications.subscribe("render.universal_renderer") do |event|
+  # StatsD.timing("ssr", event.duration, tags: event.payload.slice(:action, :outcome))
 end

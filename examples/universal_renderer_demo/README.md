@@ -1,70 +1,32 @@
-# UniversalRenderer Demo
+# UniversalRenderer demo
 
-This app is a minimal integration example for the `universal_renderer` gem.
-
-It uses:
-
-- Ruby on Rails
-- `vite_rails`
-- Bun
-- React
-- `styled-components`
-- `@tanstack/react-query`
-- `universal_renderer` (local path gem from this repository)
-
-## First-time setup
+A small Rails app that server-renders React with React Router, React Query,
+styled-components and Helmet. It uses the gem and npm package from this
+repository.
 
 ```bash
-bundle install
-bun install
-```
-
-This demo uses Bun for package management, Vite scripts, and the external HTTP
-SSR process.
-
-## Run the demo
-
-Run from this folder:
-
-```bash
+(cd ../.. && bun install && cd universal-renderer && bun run build)
+bin/setup --skip-server
 bin/dev
 ```
 
-Then open `http://127.0.0.1:3000`.
+- http://localhost:3000 is server-rendered, then hydrated.
+- http://localhost:3000/?ssr=off is what visitors get when a render fails.
 
-This demo uses the external HTTP SSR server with streaming enabled. The Rails
-app sends render requests to `http://localhost:5200`.
+Bun copies the npm package on install. After you rebuild it, run
+`bun install --force` here.
 
-SSR setup/render handlers are shared in `app/frontend/ssr/setup.tsx`.
+## Production mode
 
-The HTTP SSR server is run from `app/frontend/ssr/ssr.tsx` via `Procfile.dev`.
-For a production-style run, build and start `public/vite-ssr-http/ssr.js` with
-Bun and set `UNIVERSAL_RENDERER_URL` to its address.
-
-## Production build note
-
-When deploying the HTTP SSR server, make sure the SSR bundle output exists:
+Puma starts the renderer:
 
 ```bash
-bun run build
-# or at minimum:
-bun run build:ssr
+RAILS_ENV=production bin/rails assets:precompile
+RAILS_ENV=production bundle exec puma -C config/puma.rb
 ```
 
-To run the built HTTP bundle directly, use:
+## Where to look
 
-```bash
-bun public/vite-ssr-http/ssr.js
-```
-
-To test larger SSR payloads and more query seed data, use:
-
-- `http://127.0.0.1:3000/?records=50&size_kb=16`
-- `http://127.0.0.1:3000/?records=500&size_kb=128`
-- `http://127.0.0.1:3000/?records=1000&size_kb=256`
-
-## What to look for
-
-- SSR HTML is injected into `#root` by Rails via `ssr_body`.
-- `<meta name="ssr-rendered-at">` is injected via `ssr_head`.
-- React hydrates the same component on the client via `app/frontend/entrypoints/application.tsx`.
+- `app/controllers/home_controller.rb` seeds the data and renders.
+- `app/frontend/ssr/render.tsx` is the server render.
+- `app/frontend/entrypoints/application.tsx` hydrates the page.

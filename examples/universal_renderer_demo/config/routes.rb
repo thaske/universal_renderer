@@ -1,7 +1,6 @@
 Rails.application.routes.draw do
   get "up" => "rails/health#show", :as => :rails_health_check
+  get "api/message" => "home#show_message"
   root "home#index"
-  get "*path",
-      to: "home#index",
-      constraints: ->(request) { request.format.html? && !request.xhr? }
+  get "about" => "home#index"
 end

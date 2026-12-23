@@ -5,6 +5,63 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.0.0 (Ruby Gem) / 1.0.0 (NPM Package)
+
+One function renders a page, and the features that no longer earned their cost
+are gone. The [upgrade guide](README.md#upgrading-from-09) lists every change to
+make in an app.
+
+### Ruby Gem
+
+#### Added
+
+- `UniversalRenderer.raise_on_failure` raises on a failed render instead of
+  falling back. The generator turns it on in development.
+- The `render.universal_renderer` payload has the controller action, as
+  `:action`, and the renderer's own error message, in `:error`.
+
+#### Changed
+
+- `UniversalRenderer.url`, `.timeout` and `.raise_on_failure` replace the
+  `configure` block.
+- `ssr_payload` emits the data from `add_query_data`, not a value that the
+  render returned.
+- `:url` in the notification is the path and query, not the full URL.
+- The generator writes `ssr/render.tsx` instead of `ssr/config.ts`.
+
+#### Removed
+
+- **The HTML sanitizer.** It parsed the whole page on every request and was the
+  largest cost of a render. It was a blocklist, so it could not stop hostile
+  HTML. Sanitize such HTML before it reaches React.
+- Streaming, `enable_ssr`, `push_prop`, `ssr_body_attributes`, `on_error`, the
+  connection pool, and the `loofah` and `connection_pool` dependencies.
+
+### NPM Package
+
+#### Added
+
+- `queriesWithoutData(client)` lists the React Query queries that a page rendered
+  without data.
+
+#### Changed
+
+- A `render(url, props)` function replaces the `setup`, `prepare`, `render` and
+  `cleanup` hooks. `startServer` and `createRenderServer` take that function.
+- Renders always run one at a time. A queued render is skipped when Rails has
+  stopped waiting for it.
+- A failed render answers with its error message, so Rails can report the cause.
+- Once a render is stuck, new ones get a 503 at once, so pages fall back without
+  waiting for the timeout.
+- The development renderer does not open Vite's websocket, which could take the
+  port of the client dev server.
+
+#### Removed
+
+- The `express` dependency, the CommonJS build, `universal-renderer/http`,
+  streaming, and the `concurrency`, `queueLimit`, `renderTimeout`,
+  `stallAfterMs`, `paths` and `port` options.
+
 ## 0.9.0 (Ruby Gem) / 0.9.0 (NPM Package)
 
 ### Ruby Gem

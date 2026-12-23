@@ -2,8 +2,7 @@
   "all": {
     "viteBinPath": "bin/shims/vite",
     "sourceCodeDir": "app/frontend",
-    "watchAdditionalPaths": [],
-    "ssrBuildEnabled": true
+    "watchAdditionalPaths": []
   },
   "development": {
     "autoBuild": true,
