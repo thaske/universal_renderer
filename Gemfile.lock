@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    universal_renderer (1.0.0.rc1)
+    universal_renderer (1.0.0)
       rails (>= 7.1, < 9.0)
 
 GEM
